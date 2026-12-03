@@ -1,0 +1,2 @@
+  ✗ failed  ~/.config/nvim/init.lua         → ~/projects/dotfiles/config/nvim/init.lua  (permission denied)
+  ✗ failed  ~/.config/nvim/lua/plugins.lua  → ~/projects/dotfiles/config/nvim/lua/plugins.lua  (permission denied)

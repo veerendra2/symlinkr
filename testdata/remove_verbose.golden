@@ -1,0 +1,9 @@
+  - removed      ~/.bashrc       ← ~/projects/dotfiles/bashrc
+  ⊘ not managed  ~/.tmux.conf    ← ~/projects/dotfiles/tmux.conf    (points elsewhere)
+  ○ absent       ~/.zshrc        ← ~/projects/dotfiles/zshrc
+
+  ~/.config/nvim  ← ~/projects/dotfiles/config/nvim  (recursive)
+    - removed      init.lua
+    ⊘ not managed  lua/plugins.lua  (not a symlink)
+
+- 2 removed  ○ 1 absent  ⊘ 2 not managed

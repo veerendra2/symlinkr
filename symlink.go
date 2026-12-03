@@ -1,228 +1,238 @@
 package main
 
 import (
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 )
 
-type Stats struct {
-	Created int
-	Removed int
-	Skipped int
-	Errors  int
-	Exists  int
+// resolveLinkTarget resolves a relative symlink target against the directory
+// holding the link. It deliberately does not clean the result: collapsing ".."
+// lexically is wrong when an earlier component is a symlink, so that is left to
+// sameFile, which asks the kernel.
+func resolveLinkTarget(dest, link string) string {
+	if filepath.IsAbs(link) {
+		return link
+	}
+	return filepath.Dir(dest) + string(filepath.Separator) + link
 }
 
-type SkipError struct {
-	Msg string
+// sameFile reports whether a link target and the configured source are the same
+// filesystem object. Comparing stat results lets the kernel resolve ".." and
+// symlinked directories, which string cleaning gets wrong: with /dots/hop
+// pointing at /other/sub, the target /dots/hop/../rc is /other/rc, not
+// /dots/rc. When either side is missing there is no object to compare, so the
+// paths are compared as written.
+func sameFile(target, source string) bool {
+	targetInfo, targetErr := os.Stat(target)
+	sourceInfo, sourceErr := os.Stat(source)
+	if targetErr == nil && sourceErr == nil {
+		return os.SameFile(targetInfo, sourceInfo)
+	}
+	return samePath(target, source)
 }
 
-func (e *SkipError) Error() string {
-	return e.Msg
+// samePath reports whether two paths name the same location. Config paths are
+// cleaned but not made absolute, so one side of a comparison can be relative
+// while the other is not; comparing them as written would call a valid link
+// unmanaged and refuse to touch it.
+func samePath(a, b string) bool {
+	aAbs, aErr := filepath.Abs(a)
+	bAbs, bErr := filepath.Abs(b)
+	if aErr != nil || bErr != nil {
+		return filepath.Clean(a) == filepath.Clean(b)
+	}
+	return aAbs == bAbs
 }
 
-func CreateSymlink(source, dest string, force, dryRun bool, stats *Stats) error {
+// CreateSymlink makes dest a symlink to source and records what happened.
+func CreateSymlink(source, dest string, force, dryRun bool, stats *Stats) {
 	if _, err := os.Lstat(source); err != nil {
 		if os.IsNotExist(err) {
-			stats.Skipped++
-			return &SkipError{Msg: fmt.Sprintf("[skip]    %s (source not found: %q)", dest, filepath.Base(source))}
+			stats.record(Result{Dest: dest, Source: source, Status: StatusMissing, Reason: "source not found"})
+			return
 		}
-		stats.Errors++
-		return fmt.Errorf("[error]   %s (failed to access source: %w)", source, err)
+		stats.record(Result{Dest: dest, Source: source, Status: StatusFailed, Reason: err.Error()})
+		return
 	}
+
+	// reason describes what this create replaces. A dry run would otherwise
+	// show a destructive -f replacement as a plain "create".
+	var reason string
 
 	destInfo, err := os.Lstat(dest)
-	if err == nil {
-		if destInfo.Mode()&os.ModeSymlink != 0 {
-			link, err := os.Readlink(dest)
-			if err != nil {
-				stats.Errors++
-				return fmt.Errorf("[error]   %s (failed to read symlink target: %w)", dest, err)
-			}
-			// Resolve relative symlink targets before comparing
-			linkAbs := link
-			if !filepath.IsAbs(link) {
-				linkAbs = filepath.Clean(filepath.Join(filepath.Dir(dest), link))
-			}
-			if linkAbs == source {
-				return nil
-			}
-			if dryRun {
-				fmt.Printf("[dry-run] Would remove old symlink: %s\n", dest)
-				fmt.Printf("[dry-run] Would create symlink: %s -> %s\n", dest, source)
-				stats.Created++
-				return nil
-			}
-			if err := os.Remove(dest); err != nil {
-				stats.Errors++
-				return fmt.Errorf("[error]   %s (failed to remove old symlink: %w)", dest, err)
-			}
-		} else {
-			if !force {
-				stats.Skipped++
-				stats.Exists++
-				return &SkipError{Msg: fmt.Sprintf("[skip]    %s (already exists)", dest)}
-			}
-			if dryRun {
-				fmt.Printf("[dry-run] Would remove existing file: %s\n", dest)
-				fmt.Printf("[dry-run] Would create symlink: %s -> %s\n", dest, source)
-				stats.Created++
-				return nil
-			}
-			if err := os.RemoveAll(dest); err != nil {
-				stats.Errors++
-				return fmt.Errorf("[error]   %s (failed to remove existing file: %w)", dest, err)
+	switch {
+	case err == nil && destInfo.Mode()&os.ModeSymlink != 0:
+		link, readErr := os.Readlink(dest)
+		if readErr != nil {
+			stats.record(Result{Dest: dest, Source: source, Status: StatusFailed, Reason: readErr.Error()})
+			return
+		}
+		if sameFile(resolveLinkTarget(dest, link), source) {
+			stats.record(Result{Dest: dest, Source: source, Status: StatusUnchanged})
+			return
+		}
+		reason = "replaced symlink"
+		if !dryRun {
+			if rmErr := os.Remove(dest); rmErr != nil {
+				stats.record(Result{Dest: dest, Source: source, Status: StatusFailed, Reason: rmErr.Error()})
+				return
 			}
 		}
+
+	case err == nil:
+		if !force {
+			stats.record(Result{Dest: dest, Source: source, Status: StatusSkipped, Reason: "dest exists, use -f"})
+			return
+		}
+		reason = "replaced file"
+		if destInfo.IsDir() {
+			reason = "replaced directory"
+		}
+		if !dryRun {
+			if rmErr := os.RemoveAll(dest); rmErr != nil {
+				stats.record(Result{Dest: dest, Source: source, Status: StatusFailed, Reason: rmErr.Error()})
+				return
+			}
+		}
+
+	case os.IsNotExist(err):
+
+	default:
+		stats.record(Result{Dest: dest, Source: source, Status: StatusFailed, Reason: err.Error()})
+		return
 	}
 
 	if dryRun {
-		fmt.Printf("[dry-run] Would create symlink: %s -> %s\n", dest, source)
-		stats.Created++
-		return nil
+		stats.record(Result{Dest: dest, Source: source, Status: StatusCreated, Reason: reason})
+		return
 	}
 
-	if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
-		stats.Errors++
-		return fmt.Errorf("[error]   %s (failed to create parent directory: %w)", dest, err)
+	if mkErr := os.MkdirAll(filepath.Dir(dest), 0755); mkErr != nil {
+		stats.record(Result{Dest: dest, Source: source, Status: StatusFailed, Reason: mkErr.Error()})
+		return
+	}
+	if linkErr := os.Symlink(source, dest); linkErr != nil {
+		stats.record(Result{Dest: dest, Source: source, Status: StatusFailed, Reason: linkErr.Error()})
+		return
 	}
 
-	if err := os.Symlink(source, dest); err != nil {
-		stats.Errors++
-		return fmt.Errorf("[error]   %s (failed to create symlink: %w)", dest, err)
-	}
-
-	fmt.Printf("[created] %s -> %s\n", dest, source)
-	stats.Created++
-	return nil
+	stats.record(Result{Dest: dest, Source: source, Status: StatusCreated, Reason: reason})
 }
 
-func CreateRecursive(sourceDir, destDir string, force, dryRun bool, stats *Stats) error {
-	err := filepath.WalkDir(sourceDir, func(path string, d fs.DirEntry, err error) error {
+// CreateRecursive mirrors sourceDir into destDir with one symlink per file.
+// Directories are created but not reported: the output is about links.
+func CreateRecursive(sourceDir, destDir string, force, dryRun bool, stats *Stats) {
+	walkErr := filepath.WalkDir(sourceDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			stats.Errors++
-			return err
+			// An absent source directory is the same user mistake as an absent
+			// source file, and both are reported as missing rather than failed.
+			if path == sourceDir && os.IsNotExist(err) {
+				stats.record(Result{Dest: destDir, Source: sourceDir, Status: StatusMissing, Reason: "source not found"})
+				return nil
+			}
+			stats.record(Result{Dest: destDir, Source: sourceDir, Status: StatusFailed, Reason: err.Error()})
+			return nil
 		}
 
-		relPath, err := filepath.Rel(sourceDir, path)
-		if err != nil {
-			stats.Errors++
-			return err
+		relPath, relErr := filepath.Rel(sourceDir, path)
+		if relErr != nil {
+			stats.record(Result{Dest: destDir, Source: sourceDir, Status: StatusFailed, Reason: relErr.Error()})
+			return nil
 		}
-
 		destPath := filepath.Join(destDir, relPath)
 
 		if d.IsDir() {
 			if dryRun {
-				fmt.Printf("[dry-run] Would create directory: %s\n", destPath)
 				return nil
 			}
-			if err := os.MkdirAll(destPath, 0755); err != nil {
-				stats.Errors++
-				return err
+			if mkErr := os.MkdirAll(destPath, 0755); mkErr != nil {
+				stats.record(Result{Dest: destPath, Source: path, Status: StatusFailed, Reason: mkErr.Error()})
 			}
 			return nil
 		}
 
-		err = CreateSymlink(path, destPath, force, dryRun, stats)
-		if err != nil {
-			fmt.Println(err.Error())
-			// Continue walking — stats.Errors already incremented inside CreateSymlink
-		}
+		CreateSymlink(path, destPath, force, dryRun, stats)
 		return nil
 	})
 
-	if err != nil {
-		return fmt.Errorf("failed to process recursive symlinks: %w", err)
+	if walkErr != nil {
+		stats.record(Result{Dest: destDir, Source: sourceDir, Status: StatusFailed, Reason: walkErr.Error()})
 	}
-	return nil
 }
 
-func RemoveSymlink(path string, dryRun bool, stats *Stats) error {
-	info, err := os.Lstat(path)
+// RemoveSymlink deletes dest only when it is a managed link pointing at
+// source. Anything else is reported and left untouched.
+func RemoveSymlink(source, dest string, dryRun bool, stats *Stats) {
+	info, err := os.Lstat(dest)
 	if os.IsNotExist(err) {
-		return nil
+		stats.record(Result{Dest: dest, Source: source, Status: StatusAbsent})
+		return
 	}
 	if err != nil {
-		stats.Errors++
-		return err
+		stats.record(Result{Dest: dest, Source: source, Status: StatusFailed, Reason: err.Error()})
+		return
 	}
-
 	if info.Mode()&os.ModeSymlink == 0 {
-		return nil
+		stats.record(Result{Dest: dest, Source: source, Status: StatusNotManaged, Reason: "not a symlink"})
+		return
 	}
 
-	if dryRun {
-		fmt.Printf("[dry-run] Would remove symlink: %s\n", path)
-		stats.Removed++
-		return nil
+	link, readErr := os.Readlink(dest)
+	if readErr != nil {
+		stats.record(Result{Dest: dest, Source: source, Status: StatusFailed, Reason: readErr.Error()})
+		return
+	}
+	if !sameFile(resolveLinkTarget(dest, link), source) {
+		stats.record(Result{Dest: dest, Source: source, Status: StatusNotManaged, Reason: "points elsewhere"})
+		return
 	}
 
-	if err := os.Remove(path); err != nil {
-		stats.Errors++
-		return fmt.Errorf("[error]   %s (failed to remove symlink: %w)", path, err)
+	if !dryRun {
+		if rmErr := os.Remove(dest); rmErr != nil {
+			stats.record(Result{Dest: dest, Source: source, Status: StatusFailed, Reason: rmErr.Error()})
+			return
+		}
 	}
 
-	fmt.Printf("[removed] %s\n", path)
-	stats.Removed++
-	return nil
+	stats.record(Result{Dest: dest, Source: source, Status: StatusRemoved})
 }
 
-func RemoveRecursive(sourceDir, destDir string, dryRun bool, stats *Stats) error {
-	var symlinks []string
+// RemoveRecursive removes managed links for the files currently in sourceDir.
+// The walk only decides which destinations are worth looking at; RemoveSymlink
+// revalidates each one immediately before deleting it, so a destination that
+// changes mid-run is left alone.
+func RemoveRecursive(sourceDir, destDir string, dryRun bool, stats *Stats) {
+	type candidate struct {
+		source string
+		dest   string
+	}
+	var candidates []candidate
 
-	err := filepath.WalkDir(sourceDir, func(path string, d fs.DirEntry, err error) error {
+	walkErr := filepath.WalkDir(sourceDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			stats.record(Result{Dest: destDir, Source: sourceDir, Status: StatusFailed, Reason: err.Error()})
+			return nil
 		}
 
-		relPath, err := filepath.Rel(sourceDir, path)
-		if err != nil {
-			return err
+		relPath, relErr := filepath.Rel(sourceDir, path)
+		if relErr != nil {
+			stats.record(Result{Dest: destDir, Source: sourceDir, Status: StatusFailed, Reason: relErr.Error()})
+			return nil
 		}
-		destPath := filepath.Join(destDir, relPath)
-
 		if d.IsDir() {
 			return nil
 		}
 
-		info, err := os.Lstat(destPath)
-		if os.IsNotExist(err) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if info.Mode()&os.ModeSymlink == 0 {
-			return nil
-		}
-
-		link, err := os.Readlink(destPath)
-		if err != nil {
-			return err
-		}
-		if !filepath.IsAbs(link) {
-			link = filepath.Join(filepath.Dir(destPath), link)
-		}
-		if filepath.Clean(link) == filepath.Clean(path) {
-			symlinks = append(symlinks, destPath)
-		}
-
+		candidates = append(candidates, candidate{source: path, dest: filepath.Join(destDir, relPath)})
 		return nil
 	})
 
-	if err != nil {
-		stats.Errors++
-		return fmt.Errorf("failed to scan directory for removal: %w", err)
+	if walkErr != nil {
+		stats.record(Result{Dest: destDir, Source: sourceDir, Status: StatusFailed, Reason: walkErr.Error()})
 	}
 
-	for _, link := range symlinks {
-		if err := RemoveSymlink(link, dryRun, stats); err != nil {
-			fmt.Println(err.Error())
-		}
+	for _, c := range candidates {
+		RemoveSymlink(c.source, c.dest, dryRun, stats)
 	}
-
-	return nil
 }

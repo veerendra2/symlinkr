@@ -34,5 +34,6 @@ go.work.sum
 dist
 .DS_Store
 symlink
+symlinkr
 example
 dotfiles

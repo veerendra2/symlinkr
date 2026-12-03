@@ -1,0 +1,13 @@
+  ✓ create     ~/.bashrc       → ~/projects/dotfiles/bashrc
+  ✓ create     ~/.gitconfig    → ~/projects/dotfiles/gitconfig
+  ⊘ skip       ~/.tmux.conf    → ~/projects/dotfiles/tmux.conf    (dest exists, use -f)
+  ⚠ missing    ~/.zshrc        → ~/projects/dotfiles/zshrc        (source not found)
+
+  ~/.config/nvim  → ~/projects/dotfiles/config/nvim  (recursive)
+    ✓ create     init.lua
+    ✓ create     lua/plugins.lua
+    • unchanged  lua/keymaps.lua
+
+✓ 4 to create  • 1 unchanged  ⊘ 1 to skip  ⚠ 1 missing
+
+hint: 1 destination already exists and was left alone, use -f to overwrite

@@ -90,9 +90,20 @@ func (c *Config) expandPaths() error {
 	}
 
 	cleanRoot := filepath.Clean(c.RootDir)
+	if cleanRoot, err = filepath.Abs(cleanRoot); err != nil {
+		return fmt.Errorf("failed to resolve root_dir: %w", err)
+	}
+	c.RootDir = cleanRoot
 
 	for i := range c.Symlinks {
-		absSource := filepath.Clean(filepath.Join(cleanRoot, c.Symlinks[i].Source))
+		// The source becomes the symlink target, and a relative target is
+		// resolved against the destination's directory, not the working
+		// directory. Resolving it here keeps creation, comparison and removal
+		// looking at the same absolute path.
+		absSource, err := filepath.Abs(filepath.Join(cleanRoot, c.Symlinks[i].Source))
+		if err != nil {
+			return fmt.Errorf("failed to resolve source path: %w", err)
+		}
 		rel, err := filepath.Rel(cleanRoot, absSource)
 		if err != nil || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || rel == ".." {
 			return fmt.Errorf("source path escapes root_dir: %s", c.Symlinks[i].Source)

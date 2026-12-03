@@ -1,0 +1,16 @@
+--- stdout ---
+  ✓ created    ~/.bashrc       → ~/projects/dotfiles/bashrc
+  ✓ created    ~/.gitconfig    → ~/projects/dotfiles/gitconfig
+  ⊘ skipped    ~/.tmux.conf    → ~/projects/dotfiles/tmux.conf    (dest exists, use -f)
+  ⚠ missing    ~/.zshrc        → ~/projects/dotfiles/zshrc        (source not found)
+
+  ~/.config/nvim  → ~/projects/dotfiles/config/nvim  (recursive)
+    ✓ created    init.lua
+    ✓ created    lua/plugins.lua
+    • unchanged  lua/keymaps.lua
+
+✓ 4 created  • 1 unchanged  ⊘ 1 skipped  ⚠ 1 missing  ✗ 1 failed
+
+hint: 1 destination already exists and was left alone, use -f to overwrite
+--- stderr ---
+  ✗ failed     ~/.config/app   → ~/projects/dotfiles/app          (permission denied)
