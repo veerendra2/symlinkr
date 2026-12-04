@@ -57,7 +57,7 @@ Examples:
 
 ### Output
 
-```
+```bash
 # Preview what a fresh run would do
 $ symlinkr --dry-run
   ✓ create   ~/.bashrc       → ~/projects/dotfiles/bashrc
@@ -114,24 +114,24 @@ symlinks:
     recursive: true
 ```
 
-| Field                  | Type    | Required | Description                                                                           |
-| :--------------------- | :------ | :------- | :------------------------------------------------------------------------------------ |
-| `root_dir`             | string  | Yes      | Base directory containing source files. Supports `~` and `$VAR` / `${VAR}`.           |
-| `force_overwrite`      | boolean | No       | Remove and overwrite non-symlink targets. Overridden by `-f` flag (default: `false`). |
+| Field                  | Type    | Required | Description                                                                                                      |
+| :--------------------- | :------ | :------- | :--------------------------------------------------------------------------------------------------------------- |
+| `root_dir`             | string  | Yes      | Base directory containing source files. Supports `~` and `$VAR` / `${VAR}`.                                      |
+| `force_overwrite`      | boolean | No       | Remove and overwrite non-symlink targets. Overridden by `-f` flag (default: `false`).                            |
 | `symlinks`             | list    | Yes      | List of `destination: source` mappings. Destination supports `~` and env vars; source is relative to `root_dir`. |
-| `symlinks[].recursive` | boolean | No       | When `true`, mirrors directory tree with individual file symlinks (default: `false`). |
+| `symlinks[].recursive` | boolean | No       | When `true`, mirrors directory tree with individual file symlinks (default: `false`).                            |
 
 #### Recursive Behavior
 
 **Without `recursive`** - Creates single directory symlink:
 
-```
+```bash
 ~/.config/nvim → ~/dotfiles/config/nvim
 ```
 
 **With `recursive: true`** - Creates directory structure with individual file symlinks:
 
-```
+```bash
 ~/.config/nvim/init.lua → ~/dotfiles/config/nvim/init.lua
 ~/.config/nvim/lua/plugins.lua → ~/dotfiles/config/nvim/lua/plugins.lua
 ```
@@ -142,7 +142,7 @@ symlinks:
 
 You can drop the standalone binary and a `symlinkr.yaml` config directly into your dotfiles repository or install script:
 
-```
+```bash
 dotfiles/
 ├── bin/
 │   └── symlinkr
