@@ -1,8 +1,16 @@
 # Repository Guidelines
 
+## Talking to the User
+
+- Be short. Answer first, cut preamble, no recaps of what you just did.
+- Plain language. Do not assume the reader knows jargon, internal shorthand, or the term you just invented.
+- Show, don't name. When introducing a design idea or label, include a tiny concrete example of what it looks like.
+- One idea per question. If a question needs explaining, explain it in a sentence or two, not a paragraph.
+- Never re-ask a settled decision. If a later answer contradicts an earlier one, quote the earlier answer in one line and ask for a yes/no confirmation.
+
 ## Project Structure & Module Organization
 
-Symlinkr is a small Go CLI organized as a single `main` package. `main.go` handles flags, modes, and summaries. `config.go` parses and validates `symlinkr.yaml`; `symlink.go` contains filesystem operations. Tests live beside the code in `main_test.go`. User-facing documentation and the example configuration are in `README.md` and `symlinkr.yaml.example`. Automation lives in `Taskfile.yml`, while CI and release workflows are under `.github/workflows/`.
+Symlinkr is a small Go CLI organized as a single `main` package. `main.go` handles flags, modes, and the run loop. `config.go` parses and validates `symlinkr.yaml`; `symlink.go` contains filesystem operations and records a status per link; `output.go` owns all printing (statuses, column layout, color). Tests live beside the code in `main_test.go` and `output_test.go`; renderer output is checked against golden files in `testdata/` (regenerate with `UPDATE_GOLDEN=1 go test ./...`). Domain vocabulary lives in `GLOSSARY.md`, design decisions in `docs/adr/`. User-facing documentation and the example configuration are in `README.md` and `symlinkr.yaml.example`. Automation lives in `Taskfile.yml`, while CI and release workflows are under `.github/workflows/`.
 
 ## Build, Test & Development Commands
 

@@ -41,21 +41,67 @@ Flags:
   -c, --config <path>  Config file path (default: symlinkr.yaml or symlinkr.yml)
   -r                   Uninstall mode (remove all symlinks)
   -f                   Force overwrite existing files
-  --dry-run            Preview changes without executing
-  -v                   Show version information
+      --dry-run        Preview changes without applying them
+  -V, --verbose        List every link instead of only the summary
+  -v, --version        Show version information
 
 Examples:
-  symlinkr                              # Apply config
-  symlinkr --dry-run                    # Preview changes
-  symlinkr -c ~/dotfiles.yaml           # Custom config
+  symlinkr                              # Apply config, print a summary
+  symlinkr -V                           # Apply config, list every link
+  symlinkr --dry-run                    # Preview changes, apply nothing
+  symlinkr --config ~/dotfiles.yaml     # Custom config
   symlinkr -f                           # Force overwrite
   symlinkr -r                           # Uninstall
   symlinkr -r --dry-run                 # Preview uninstall
 ```
 
+### Output
+
+```bash
+# Preview what a fresh run would do
+$ symlinkr --dry-run
+  ✓ create   ~/.bashrc       → ~/projects/dotfiles/bashrc
+  ✓ create   ~/.gitconfig    → ~/projects/dotfiles/gitconfig
+  ✓ create   ~/.tmux.conf    → ~/projects/dotfiles/tmux.conf
+  ⚠ missing  ~/.zshrc        → ~/projects/dotfiles/zshrc        (source not found)
+
+  ~/.config/nvim  → ~/projects/dotfiles/config/nvim  (recursive)
+    ✓ create   init.lua
+    ✓ create   lua/plugins.lua
+
+✓ 5 to create  ⚠ 1 missing
+
+# Apply it
+$ symlinkr
+✓ 5 created  ⚠ 1 missing
+
+# Running it again is safe
+$ symlinkr
+• 5 unchanged  ⚠ 1 missing
+
+# -V lists every link
+$ symlinkr -V
+  • unchanged  ~/.bashrc       → ~/projects/dotfiles/bashrc
+  • unchanged  ~/.gitconfig    → ~/projects/dotfiles/gitconfig
+  • unchanged  ~/.tmux.conf    → ~/projects/dotfiles/tmux.conf
+  ⚠ missing    ~/.zshrc        → ~/projects/dotfiles/zshrc        (source not found)
+
+  ~/.config/nvim  → ~/projects/dotfiles/config/nvim  (recursive)
+    • unchanged  init.lua
+    • unchanged  lua/plugins.lua
+
+• 5 unchanged  ⚠ 1 missing
+
+# -r removes what it created
+$ symlinkr -r
+- 5 removed  ○ 1 absent
+```
+
+Failures go to stderr and exit with status `1`.
+
 ### Configuration
 
-Default configuration file is `symlinkr.yaml` in the current working directory, with `symlinkr.yml` as a fallback.
+Default config file: `symlinkr.yaml`, falling back to `symlinkr.yml`.
 
 ```yaml
 root_dir: "~/projects/dotfiles"
@@ -68,26 +114,26 @@ symlinks:
     recursive: true
 ```
 
-| Field                  | Type    | Required | Description                                                                           |
-| :--------------------- | :------ | :------- | :------------------------------------------------------------------------------------ |
-| `root_dir`             | string  | Yes      | Base directory containing source files. Supports `~` and `$VAR` / `${VAR}`.           |
-| `force_overwrite`      | boolean | No       | Remove and overwrite non-symlink targets. Overridden by `-f` flag (default: `false`). |
+| Field                  | Type    | Required | Description                                                                                                      |
+| :--------------------- | :------ | :------- | :--------------------------------------------------------------------------------------------------------------- |
+| `root_dir`             | string  | Yes      | Base directory containing source files. Supports `~` and `$VAR` / `${VAR}`.                                      |
+| `force_overwrite`      | boolean | No       | Remove and overwrite non-symlink targets. Overridden by `-f` flag (default: `false`).                            |
 | `symlinks`             | list    | Yes      | List of `destination: source` mappings. Destination supports `~` and env vars; source is relative to `root_dir`. |
-| `symlinks[].recursive` | boolean | No       | When `true`, mirrors directory tree with individual file symlinks (default: `false`). |
+| `symlinks[].recursive` | boolean | No       | When `true`, mirrors directory tree with individual file symlinks (default: `false`).                            |
 
 #### Recursive Behavior
 
 **Without `recursive`** - Creates single directory symlink:
 
-```
-~/.config/nvim -> ~/dotfiles/config/nvim
+```bash
+~/.config/nvim → ~/dotfiles/config/nvim
 ```
 
 **With `recursive: true`** - Creates directory structure with individual file symlinks:
 
-```
-~/.config/nvim/init.lua -> ~/dotfiles/config/nvim/init.lua
-~/.config/nvim/lua/plugins.lua -> ~/dotfiles/config/nvim/lua/plugins.lua
+```bash
+~/.config/nvim/init.lua → ~/dotfiles/config/nvim/init.lua
+~/.config/nvim/lua/plugins.lua → ~/dotfiles/config/nvim/lua/plugins.lua
 ```
 
 ### Use Case: Dotfiles Management
@@ -96,7 +142,7 @@ symlinks:
 
 You can drop the standalone binary and a `symlinkr.yaml` config directly into your dotfiles repository or install script:
 
-```
+```bash
 dotfiles/
 ├── bin/
 │   └── symlinkr
@@ -116,6 +162,7 @@ Bootstrap a new machine with a single command:
 ### Important Notes & Gotchas
 
 - **Stateless**: `symlinkr` does not store state or maintain a registry of created links. It evaluates the YAML config against the current filesystem. Removing an entry from your config will not automatically delete its existing symlink on `-r`.
+- **Removal checks ownership**: `-r` deletes a destination only when it is a symlink pointing at the configured source. Regular files, directories, and links pointing elsewhere are reported as `not managed` and left alone.
 - **No automatic backups**: Existing regular files or directories at destination paths are skipped by default. Using `-f` or `force_overwrite: true` permanently removes them without creating `.bak` files.
 - **Root confinement**: Source paths must reside inside `root_dir`. Any path attempting to escape `root_dir` (e.g. `../file`) is rejected.
 
