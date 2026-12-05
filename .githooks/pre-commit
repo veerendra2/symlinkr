@@ -1,0 +1,18 @@
+#!/bin/sh
+# Pre-commit guardrail: keep build output and unformatted Go out of commits.
+# Install with `task hooks`. CI runs the same checks, so skipping this hook only
+# delays the failure.
+
+status=0
+
+scripts/check-artifacts.sh --staged || status=1
+
+for file in $(git diff --cached --name-only --diff-filter=ACM -- '*.go'); do
+	[ -f "$file" ] || continue
+	if [ -n "$(gofmt -l "$file")" ]; then
+		echo "pre-commit: $file is not gofmt'd. Run: gofmt -w $file" >&2
+		status=1
+	fi
+done
+
+exit $status
