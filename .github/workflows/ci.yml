@@ -7,6 +7,8 @@ on:
       - "**.go"
       - "go.mod"
       - "go.sum"
+      - ".golangci.yml"
+      - ".githooks/**"
       - ".github/workflows/**"
 
 jobs:
@@ -22,6 +24,9 @@ jobs:
         with:
           go-version-file: "go.mod"
           cache: true
+
+      - name: Check for committed build artifacts
+        run: ./scripts/check-artifacts.sh
 
       - name: Run Linter
         uses: golangci/golangci-lint-action@v9

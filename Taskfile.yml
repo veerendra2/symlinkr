@@ -51,6 +51,12 @@ tasks:
     cmds:
       - go vet ./...
 
+  hooks:
+    desc: "Installs the repository git hooks"
+    cmds:
+      - git config core.hooksPath .githooks
+      - chmod +x .githooks/pre-commit scripts/check-artifacts.sh
+
   test:
     desc: "Runs all tests in the project"
     aliases:
